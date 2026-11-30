@@ -26,11 +26,11 @@ flowchart LR
 | Hard delete | Remove fisicamente as chaves selecionadas no merge. |
 | Soft delete | Registra a data da exclusão lógica; uma versão superior pode reativar o registro. |
 
-Snapshots vazios exigem autorização adicional. Chaves duplicadas no lote e chaves simultaneamente atualizadas e excluídas são rejeitadas. Ausência em lotes incrementais não significa exclusão. A chave de negócio é fornecida no campo `key` (chave textual única); não há configuração dinâmica de múltiplas colunas de destino.
+A confirmação de snapshot completo é responsabilidade do chamador. Snapshots vazios exigem autorização adicional. Chaves duplicadas no lote e chaves simultaneamente atualizadas e excluídas são rejeitadas. Ausência em lotes incrementais não significa exclusão. A chave de negócio é fornecida no campo `key` (chave textual única); não há configuração dinâmica de múltiplas colunas de destino.
 
 ## Watermark e reprocessamento
 
-O módulo `watermark.py` implementa paginação por chave, com cursor simples (`version`, único) ou composto (`version,id`, único). Pressupõe versões não negativas, origem imutável com novos registros estritamente posteriores ao cursor e índice composto sobre as colunas. O consumidor recebe lotes limitados em memória e deve utilizar a mesma conexão sem confirmar transações. O checkpoint é confirmado atomicamente com o consumidor ao final da leitura. O replay seleciona um intervalo fechado de versões, sem modificar o checkpoint. A idempotência do replay depende do consumidor; o teste usa uma chave única e INSERT OR IGNORE.
+O módulo `watermark.py` implementa paginação por chave, com cursor simples (`version`, único) ou composto (`version,id`, único). Pressupõe versões não negativas, origem imutável com novos registros estritamente posteriores ao cursor e índice composto sobre as colunas. O consumidor recebe lotes limitados em memória e deve utilizar a mesma conexão sem confirmar transações. O checkpoint é confirmado atomicamente com o consumidor ao final da leitura; o leitor não possui auditoria própria e cargas por snapshot não avançam esse cursor. SQLite serializa escritores durante a transação de leitura. O replay seleciona um intervalo fechado de versões, sem modificar o checkpoint. Após exclusões físicas, o replay de versões antigas pode recriar registros, pois não são mantidos tombstones. A idempotência do replay depende do consumidor; o teste usa uma chave única e INSERT OR IGNORE.
 
 ## Exemplo com dados fictícios
 
@@ -60,9 +60,9 @@ python ingestion.py
 python -m unittest discover -s tests -v
 ```
 
-## Limitações
+## Escopo do projeto
 
-Os módulos demonstram padrões complementares, mas não constituem um pipeline integrado de todos os modos com um único checkpoint. O leitor composto não possui auditoria própria; a carga por snapshot não avança o checkpoint. Exclusão física não mantém tombstones: reprocessar versões antigas após uma exclusão pode recriar registros, portanto o replay deve ser restrito a consumidores e políticas apropriados. A confirmação de snapshot completo é responsabilidade do chamador, não prova automática da completude da origem. SQLite serializa escritores; a leitura mantém uma transação até o fim do intervalo. Não há CDC, conectores externos, benchmark distribuído nem garantia de operação em produção.
+Framework modular desenvolvido para demonstrar estratégias de ingestão incremental, persistência transacional, controle de execução e eficiência operacional. Os módulos de leitura incremental e escrita por snapshot são complementares e possuem controles independentes. A implementação utiliza Python e SQLite, permitindo reproduzir os cenários sem infraestrutura externa.
 
 ## Benchmark local
 
