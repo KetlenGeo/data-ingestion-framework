@@ -1,26 +1,55 @@
 # Data Ingestion Framework
 
-Implementação demonstrativa de ingestão incremental de eventos, com controle de progresso persistente e atualização idempotente do destino. Todos os dados são fictícios.
+Componentes demonstrativos e independentes de engenharia de dados para ingestão incremental, estratégias de escrita, controle de progresso e auditoria. Utiliza exclusivamente dados fictícios e Python com SQLite, sem infraestrutura externa.
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    A[Eventos fictícios] --> B[Leitura incremental paginada]
-    C[Checkpoint] --> B
-    B --> D[Upsert transacional]
-    D --> E[Destino]
-    D --> C
-    D --> F[Auditoria]
+  A[Origem fictícia] --> B[Leitura incremental]
+  C[Checkpoint] <--> B
+  B --> D[Consumidor transacional]
+  E[Snapshot ou lote] --> F[Staging e validação]
+  F --> G[Append / Overwrite / Upsert / Merge]
+  G --> H[Destino]
+  G --> I[Auditoria]
 ```
 
-## Decisões técnicas
+## Estratégias de escrita
 
-- Watermark baseado em uma sequência inteira única e crescente, com leitura ordenada por chave primária.
-- Paginação por chave, sem OFFSET, limitando a quantidade de registros em memória por lote.
-- Upsert condicionado à versão do evento, impedindo regressão do estado de uma entidade.
-- Destino, checkpoint e auditoria confirmados na mesma transação. Falhas revertem o lote integralmente.
-- Registro de intervalo, quantidade e instante de confirmação dos lotes bem-sucedidos.
+| Modo | Semântica |
+| --- | --- |
+| Append | Insere chaves novas; ignora chaves existentes. Para preservar histórico, utilize identificadores únicos de registros históricos. |
+| Overwrite | Substituição integral em transação, mediante confirmação de snapshot completo. |
+| Upsert | Insere ou atualiza somente versões estritamente mais recentes. |
+| Merge | Upsert com exclusões explícitas ou comparação com snapshot completo confirmado. |
+| Hard delete | Remove fisicamente as chaves selecionadas no merge. |
+| Soft delete | Registra a data da exclusão lógica; uma versão superior pode reativar o registro. |
+
+Snapshots vazios exigem autorização adicional. Chaves duplicadas no lote e chaves simultaneamente atualizadas e excluídas são rejeitadas. Ausência em lotes incrementais não significa exclusão. A chave de negócio é fornecida no campo `key` (chave textual única); não há configuração dinâmica de múltiplas colunas de destino.
+
+## Watermark e reprocessamento
+
+O módulo `watermark.py` implementa paginação por chave, com cursor simples (`version`, único) ou composto (`version,id`, único). Pressupõe versões não negativas, origem imutável com novos registros estritamente posteriores ao cursor e índice composto sobre as colunas. O consumidor recebe lotes limitados em memória e deve utilizar a mesma conexão sem confirmar transações. O checkpoint é confirmado atomicamente com o consumidor ao final da leitura. O replay seleciona um intervalo fechado de versões, sem modificar o checkpoint. A idempotência do replay depende do consumidor; o teste usa uma chave única e INSERT OR IGNORE.
+
+## Exemplo com dados fictícios
+
+```python
+from load_modes import Loader, Mode, Record
+
+loader = Loader("demo.sqlite3")
+loader.load([Record("pedido-001", 1, "criado")], Mode.APPEND)
+loader.load([Record("pedido-001", 2, "entregue")], Mode.UPSERT)
+loader.load([], Mode.MERGE, delete_keys=["pedido-001"], soft_delete=True)
+loader.load([Record("pedido-002", 1, "novo")],
+            Mode.OVERWRITE, complete_snapshot=True)
+```
+
+## Auditoria e desempenho
+
+O módulo de escrita utiliza staging, índices de chave primária, operações SQL em conjunto e inserção parametrizada por executemany. Registra modo, status, volume recebido, operações afetadas, duração e classe do erro. Falhas de escrita revertem a transação; a auditoria de erro é gravada separadamente quando o banco permanece disponível. A contagem de operações afetadas não equivale necessariamente a entidades distintas.
+
+O exemplo incremental original em `ingestion.py` permanece disponível, com checkpoint por sequência, upsert e auditoria atômica de lotes.
 
 ## Execução opcional
 
@@ -31,10 +60,6 @@ python ingestion.py
 python -m unittest discover -s tests -v
 ```
 
-O exemplo cria um banco SQLite local com três eventos fictícios de pedidos. Uma segunda execução não reprocessa os eventos já confirmados.
+## Limitações
 
-## Limitações e evolução
-
-O exemplo usa uma única base SQLite, uma origem append-only e um pipeline. Pressupõe que eventos novos tenham sequência superior ao checkpoint, sem inserções tardias com sequência menor. Não implementa CDC, exclusões, watermark temporal composto, auditoria persistente de falhas nem reprocessamento administrativo. Em ambientes distribuídos, a estratégia de atomicidade precisa ser adaptada ao mecanismo de armazenamento e à orquestração. Não há benchmark de escala ou latência.
-
-Os testes cobrem incrementalidade, idempotência, rollback, nova tentativa, eventos adicionais e parâmetros inválidos. A arquitetura é independente e utiliza exclusivamente dados fictícios.
+Os módulos demonstram padrões complementares, mas não constituem um pipeline integrado de todos os modos com um único checkpoint. O leitor composto não possui auditoria própria; a carga por snapshot não avança o checkpoint. Exclusão física não mantém tombstones: reprocessar versões antigas após uma exclusão pode recriar registros, portanto o replay deve ser restrito a consumidores e políticas apropriados. A confirmação de snapshot completo é responsabilidade do chamador, não prova automática da completude da origem. SQLite serializa escritores; a leitura mantém uma transação até o fim do intervalo. Não há CDC, conectores externos, benchmark distribuído nem garantia de operação em produção.
