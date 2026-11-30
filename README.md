@@ -63,3 +63,7 @@ python -m unittest discover -s tests -v
 ## Limitações
 
 Os módulos demonstram padrões complementares, mas não constituem um pipeline integrado de todos os modos com um único checkpoint. O leitor composto não possui auditoria própria; a carga por snapshot não avança o checkpoint. Exclusão física não mantém tombstones: reprocessar versões antigas após uma exclusão pode recriar registros, portanto o replay deve ser restrito a consumidores e políticas apropriados. A confirmação de snapshot completo é responsabilidade do chamador, não prova automática da completude da origem. SQLite serializa escritores; a leitura mantém uma transação até o fim do intervalo. Não há CDC, conectores externos, benchmark distribuído nem garantia de operação em produção.
+
+## Benchmark local
+
+Foram realizadas 36 medições com dados fictícios, em quatro estratégias de escrita e volumes de 10 mil, 100 mil e 1 milhão de registros. No ambiente de referência, as medianas para 1 milhão de registros ficaram entre 3,50 e 4,82 segundos, com pico de RSS do processo entre 99,0 e 110,9 MiB. Consulte a [metodologia, resultados e limitações](benchmarks/README.md). O script `benchmark.py` permite reproduzir os cenários. Os números não representam garantia de desempenho em produção ou ganho comparativo de otimização.
