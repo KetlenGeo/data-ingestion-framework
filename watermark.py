@@ -20,15 +20,21 @@ def scan(db: sqlite3.Connection, consume: Callable[[sqlite3.Connection, list[tup
         if not compound and db.execute('SELECT 1 FROM source_rows GROUP BY version HAVING COUNT(*) > 1 LIMIT 1').fetchone():
             raise ValueError('Watermark simples exige versão única.')
         cursor = db.execute('SELECT version,id FROM watermarks WHERE mode=?', (mode,)).fetchone()
-        cursor = (replay[0]-1, 0) if replay else (cursor or (-1, 0))
+        cursor = None if replay else cursor
         condition = '(version,id) > (?,?)' if compound else 'version > ?'
         total = 0
         while True:
-            params = cursor if compound else (cursor[0],)
-            query = 'SELECT version,id,value FROM source_rows WHERE ' + condition
+            clauses = []
+            params = ()
+            if cursor is not None:
+                clauses.append(condition)
+                params = cursor if compound else (cursor[0],)
             if replay:
-                query += ' AND version <= ?'
-                params += (replay[1],)
+                clauses.append('version BETWEEN ? AND ?')
+                params += replay
+            query = 'SELECT version,id,value FROM source_rows'
+            if clauses:
+                query += ' WHERE ' + ' AND '.join(clauses)
             rows = db.execute(query + ' ORDER BY version,id LIMIT ?', (*params,batch_size)).fetchall()
             if not rows:
                 break
