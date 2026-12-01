@@ -88,3 +88,7 @@ O [GitHub Actions](https://github.com/KetlenGeo/data-ingestion-framework/actions
 | 1000000 | merge | 18.352 | 54489 | 34.14 |
 
 Ambiente Linux, Python 3.12.16, SQLite 3.46.1. Três repetições independentes por cenário. Os tempos incluem geração e serialização do payload, staging, escrita, auditoria e commit; preparação e conferência integral do destino ficam fora da medição. Os modos executam trabalhos distintos; RSS representa o processo inteiro, não apenas o carregador. Não houve teste de cluster ou concorrência. Consulte [metodologia](benchmarks/cenario-pedidos.md) e [medições originais](benchmarks/realistic-results.jsonl).
+
+## Revisão de qualidade de código
+
+A revisão funcional com Ruff e cobertura de testes foi concluída no [GitHub Actions](https://github.com/KetlenGeo/data-ingestion-framework/actions/runs/46547221139). Cobertura de linhas observada na revisão: 92%. A cobertura não comprova ausência de defeitos. A validação automática executa testes e análise estática em alterações de código; verificações de segurança e benchmarks podem ser acionadas manualmente em Actions. Os resultados históricos permanecem associados aos commits e ambientes originais.
