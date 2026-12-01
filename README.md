@@ -67,3 +67,24 @@ Framework modular desenvolvido para demonstrar estratégias de ingestão increme
 ## Benchmark local
 
 Foram realizadas 36 medições com dados fictícios, em quatro estratégias de escrita e volumes de 10 mil, 100 mil e 1 milhão de registros. No ambiente de referência, as medianas para 1 milhão de registros ficaram entre 3,50 e 4,82 segundos, com pico de RSS do processo entre 99,0 e 110,9 MiB. Consulte a [metodologia, resultados e limitações](benchmarks/README.md). O script `benchmark.py` permite reproduzir os cenários. Os números não representam garantia de desempenho em produção ou ganho comparativo de otimização.
+
+## Validação ampliada com pedidos sintéticos
+
+O [GitHub Actions](https://github.com/KetlenGeo/data-ingestion-framework/actions/runs/46541750121) aprovou oito testes funcionais e 36 medições no commit `03727f22659267de5cacaca45675dd0348f234f8`. O teste de replay composto revelou inclusão indevida de registros da versão anterior ao intervalo; a correção aplica os limites explícitos inclusivos e preserva o checkpoint. A nova execução confirmou a correção.
+
+| Entradas | Modo | Mediana (s) | Entradas/s | Pico RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 10000 | append | 0.154 | 65062 | 22.36 |
+| 10000 | overwrite | 0.167 | 59891 | 22.49 |
+| 10000 | upsert | 0.154 | 64967 | 22.52 |
+| 10000 | merge | 0.171 | 58504 | 22.48 |
+| 100000 | append | 1.476 | 67742 | 22.36 |
+| 100000 | overwrite | 1.655 | 60429 | 22.59 |
+| 100000 | upsert | 1.548 | 64609 | 22.52 |
+| 100000 | merge | 1.729 | 57841 | 23.82 |
+| 1000000 | append | 15.392 | 64970 | 22.36 |
+| 1000000 | overwrite | 17.222 | 58064 | 22.54 |
+| 1000000 | upsert | 15.980 | 62578 | 22.50 |
+| 1000000 | merge | 18.352 | 54489 | 34.14 |
+
+Ambiente Linux, Python 3.12.16, SQLite 3.46.1. Três repetições independentes por cenário. Os tempos incluem geração e serialização do payload, staging, escrita, auditoria e commit; preparação e conferência integral do destino ficam fora da medição. Os modos executam trabalhos distintos; RSS representa o processo inteiro, não apenas o carregador. Não houve teste de cluster ou concorrência. Consulte [metodologia](benchmarks/cenario-pedidos.md) e [medições originais](benchmarks/realistic-results.jsonl).
